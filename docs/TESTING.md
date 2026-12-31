@@ -3,32 +3,25 @@
 ## Running
 
 ```sh
-go test -cover .          # tests with coverage summary
-go run ./scripts/check    # every gate, as CI and the factory run it
+go vet ./...
+go test -race -cover ./...
 ```
+
+## Tests
+
+The tests live next to the code and exercise the public API through `httptest.NewServer`, using one table of scenarios. Named tests:
+
+- `TestTwoRunsWithTheSameSeedAreIdentical`: the same seed and requests give byte-identical answers.
+- `TestCutHappensInsideAnEvent`: a cut closes the connection in the middle of an event, not between events.
+- `TestRealClientRunsEveryScenario`: a real HTTP client goes through every scenario against the built program.
+- `TestExampleRecovers`: an application recovers from a 429 and from a cut answer.
+- `TestDisconnectLeavesNoGoroutine`: a client that disconnects stops its answer and leaves no goroutine behind.
+
+Delays use the injectable `FakeClock`, so the tests do not wait on the wall clock.
 
 ## Policy
 
-- Statement coverage of the library (every package except `scripts/`) must stay at or above 80 %;
-  the gate fails below it.
-- Tests live in package `gollmfaultserver_test` and exercise the public API only. They assert every
-  observable effect: return values, returned errors (`errors.Is`) and their messages.
-- Prefer table-driven tests with `t.Run` subtests; document usage with runnable `Example`
-  functions, which `go test` verifies through their `// Output:` comments.
-- The race detector runs whenever cgo and a C compiler are available (always in Linux CI); the
-  gate prints why when it has to run without it.
+- Tests are deterministic: no wall clock and no dependence on test order.
+- The tests use no network beyond 127.0.0.1, no remote service and no real model.
+- Repeated steps are kept in helper functions.
 - Each bug fix starts with a failing test that reproduces it.
-- Tests are deterministic: no network, no wall clock, no dependence on test order.
-
-## Tiers
-
-- Local tier (every gate run, coverage measured here): unit and property tests, plus conformance on small
-  fixtures kept in the repository.
-- CI tier: conformance that needs an external tool or a download. Start the file with `//go:build conformance`; `scripts/check` adds `-tags=conformance` only in CI
-  (unless `FABRICA_CI=1`). The CI `conformance` job sets `FABRICA_CI=1` and runs the full suite. Tools are installed
-  by the optional `ci/conformance-setup.sh` (bash, CI only; verify every download against a pinned SHA-256), and
-  tagged tests skip cleanly when their tool is missing.
-
-## Layout
-
-`<file>_test.go` sits next to the file it tests. Fixtures and golden files go in `testdata/`.

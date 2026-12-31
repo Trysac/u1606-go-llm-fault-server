@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bom xmlns="http://cyclonedx.org/schema/bom/1.6" version="1">
+  <metadata>
+    <component type="application" bom-ref="root">
+      <name>u1606-go-llm-fault-server</name>
+    </component>
+  </metadata>
+  <components>
+    <component type="library" bom-ref="golang:go.yaml.in/yaml/v3@v3.0.6">
+      <name>go.yaml.in/yaml/v3</name>
+      <version>v3.0.6</version>
+      <scope>required</scope>
+      <licenses>
+        <expression>Apache-2.0 AND MIT</expression>
+      </licenses>
+      <purl>pkg:golang/go.yaml.in/yaml/v3@v3.0.6</purl>
+    </component>
+  </components>
+</bom>
