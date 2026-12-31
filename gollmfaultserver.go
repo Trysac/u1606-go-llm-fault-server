@@ -1,20 +1,17 @@
 package gollmfaultserver
 
-import (
-	"errors"
-	"strings"
+// Scenario kinds accepted in the "kind" field of a scenario.
+const (
+	KindOK           = "ok"
+	KindInvalidJSON  = "invalid_json"
+	KindRateLimit    = "rate_limit"
+	KindServerError  = "server_error"
+	KindEmpty        = "empty"
+	KindContextLimit = "context_limit"
 )
 
-// ErrBlank is returned when the input is empty or contains only whitespace.
-var ErrBlank = errors.New("gollmfaultserver: input is blank")
+// HeaderScenario is the request header that selects a scenario by name.
+const HeaderScenario = "X-Fault-Scenario"
 
-// Normalize trims surrounding whitespace and lower-cases text.
-//
-// Blank input is rejected with [ErrBlank] instead of returning an empty string.
-func Normalize(text string) (string, error) {
-	trimmed := strings.TrimSpace(text)
-	if trimmed == "" {
-		return "", ErrBlank
-	}
-	return strings.ToLower(trimmed), nil
-}
+// DefaultModel is the model name used when a request does not name one.
+const DefaultModel = "fault-model"

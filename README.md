@@ -1,59 +1,90 @@
 # go-llm-fault-server
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/Trysac/u1606-go-llm-fault-server.svg)](https://pkg.go.dev/github.com/Trysac/u1606-go-llm-fault-server)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI](https://github.com/Trysac/u1606-go-llm-fault-server/actions/workflows/ci.yml/badge.svg)](https://github.com/Trysac/u1606-go-llm-fault-server/actions/workflows/ci.yml)
-
-A fake OpenAI-compatible server that is slow, cuts answers or fails on purpose, to test your client
-
-## Problem
-
-Describe in two or three sentences the concrete problem this utility solves, who hits it, and what
-they do today without it. Replace this paragraph when the first real feature lands.
+A fake OpenAI-compatible server that is slow, cuts answers or fails on purpose, to test your client.
+Testing how an application reacts to a slow or failing model is hard and expensive with a real provider.
+This server runs locally, is deterministic and needs no account.
 
 ## Install
 
+The package is not published yet. Use it from the repository (Go 1.24 or newer is needed for `os.OpenRoot`):
+
 ```sh
-go get github.com/Trysac/u1606-go-llm-fault-server
+git clone https://github.com/Trysac/u1606-go-llm-fault-server.git
+cd u1606-go-llm-fault-server
+go build -o llm-fault-server ./cmd/llm-fault-server
 ```
 
-Requires Go 1.23 or newer. No dependencies outside the standard library.
+In another module, depend on `github.com/Trysac/u1606-go-llm-fault-server` with a `replace` directive that points to your clone.
 
 ## Usage
+
+As an `http.Handler` inside Go tests:
 
 ```go
 package main
 
-import (
-	"errors"
-	"fmt"
-
-	"github.com/Trysac/u1606-go-llm-fault-server"
-)
+import ("fmt"; "net/http"; "net/http/httptest"; "strings"; gollmfaultserver "github.com/Trysac/u1606-go-llm-fault-server")
 
 func main() {
-	// Normalize trims surrounding whitespace and lower-cases the text.
-	out, _ := gollmfaultserver.Normalize("  Hello World ")
-	fmt.Println(out) // -> "hello world"
-
-	// Blank input is rejected explicitly instead of returning an empty string.
-	if _, err := gollmfaultserver.Normalize("   "); errors.Is(err, gollmfaultserver.ErrBlank) {
-		fmt.Println("rejected:", err)
-	}
+	srv, _ := gollmfaultserver.New(gollmfaultserver.Options{Scenarios: []gollmfaultserver.Scenario{{Name: "limited", Kind: gollmfaultserver.KindRateLimit, RetryAfterS: 2}}})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+	resp, _ := http.Post(ts.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"model":"m"}`))
+	fmt.Println(resp.StatusCode, resp.Header.Get("Retry-After"))
 }
 ```
 
-## Documentation
+As a command:
 
-- [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/decisions/)
-- [Testing](docs/TESTING.md) and [security](docs/SECURITY.md)
-- [Project record](docs/PROJECT.md) and [stack](docs/STACK.md)
-- [Changelog](CHANGELOG.md) and [contributing guide](CONTRIBUTING.md)
+```sh
+llm-fault-server --scenarios scenarios.yaml --addr 127.0.0.1:0 --seed 1
+```
+
+The command prints `listening on http://127.0.0.1:PORT` and serves until interrupted. A scenarios file:
+
+```yaml
+scenarios:
+  - name: limited
+    kind: rate_limit
+    retry_after_s: 2
+  - name: cut
+    cut_after_events: 2
+    answer: hello from the fault server
+  - name: fine
+    answer: hello from the fault server
+```
+
+Fields: `name`, `match`, `first_token_delay_ms`, `token_delay_ms`, `cut_after_events`, `kind` (`ok`, `invalid_json`, `rate_limit`, `server_error`, `empty`, `context_limit`), `retry_after_s`, `answer`.
+
+Selection order: the `X-Fault-Scenario` header first (an unknown name returns 400), then the first scenario whose `match` is non-empty and contained in the request body, then the scenarios in order with a counter that wraps around.
+
+## Public API
+
+- `New(Options) (*Server, error)`: builds a server. `Options` has `Scenarios []Scenario`, `Seed` and `Clock`. `*Server` implements `http.Handler` through its own mux.
+- `LoadScenarios(r io.Reader) ([]Scenario, error)`: reads a YAML file with a `scenarios` list.
+- `Scenario`: one fault definition with the fields listed above.
+- `ScenarioError`: returned for an invalid scenario file; it carries the scenario name and field.
+- `Run(ctx, args, stdout, stderr) int`: the logic of the `llm-fault-server` command.
+
+Routes: `GET /v1/models` and `POST /v1/chat/completions`, as normal answers or as streams. `GET /__control/requests` lists the recorded requests, with `Authorization`, `Api-Key` and `X-Api-Key` values masked. `POST /__control/reset` clears the records and restarts the scenario order.
+
+Limits: 1 MiB request body, 1 MiB scenario file, 1000 scenarios, 1000 recorded requests with bodies capped at 2048 bytes. A non-stream answer with a positive `cut_after_events` sends half of the body and closes the connection.
+
+The server listens on 127.0.0.1 by default. Real model answers, tool calls and TLS are not provided.
 
 ## How to verify
 
-Run `make ci` from the repository root. It runs the same gate as the factory and CI, and it must pass before a pull request.
+```sh
+go vet ./...
+go test -race -cover ./...
+```
+
+The tests use no network beyond 127.0.0.1.
+
+## Security
+
+See [docs/SECURITY.md](docs/SECURITY.md) for the threat model and its limits.
 
 ## License
 
-[MIT](LICENSE) (c) 2026 Miguel Gomez
+MIT

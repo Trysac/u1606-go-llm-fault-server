@@ -2,22 +2,20 @@
 
 ## Threat model
 
-`github.com/Trysac/u1606-go-llm-fault-server` is a pure library without I/O. The main risks are:
+`github.com/Trysac/u1606-go-llm-fault-server` is a library and a local command. It is test tooling: it is designed to run on 127.0.0.1 inside a test or a developer machine.
 
-- **Supply chain**: a compromised dependency or CI action. Mitigation: standard library only,
-  `go.sum` verification, `govulncheck` in the local gates, Dependabot weekly updates, actions
-  pinned by commit SHA, minimal workflow permissions.
-- **Leaked secrets**: tokens committed by mistake. Mitigation: `gitleaks` runs in the local gates
-  and in CI; `.env` files are git-ignored.
-- **Insecure code**: disabled TLS verification, weak crypto, command injection. Mitigation: a
-  `security` gate (gosec, high severity fails, `#nosec` ignored); fix the code instead of silencing
-  it.
-- **Untrusted input**: callers may pass hostile strings. Mitigation: validate input and return
-  explicit errors; never use `unsafe` or `os/exec` with untrusted data.
+Defended:
 
-## Publishing
+- **Credentials in the request log**: the `Authorization`, `Api-Key` and `X-Api-Key` header values are masked in `GET /__control/requests`.
+- **Oversized input**: request bodies are read with a 1 MiB limit; scenario files are limited to 1 MiB and 1000 scenarios; the recorder keeps at most 1000 requests and stores at most 2048 bytes of each body.
+- **Invalid scenario files**: `LoadScenarios` returns a `*ScenarioError` that names the scenario and the field.
+- **Scenario file access**: the file named on the command line is opened through `os.OpenRoot` on its directory.
+- **Predictable output**: no `math/rand` or `crypto/rand` is used; answer ids come from `sha256` over the seed and request number.
 
-Releases are git tags served through the Go module proxy and checksum database. No registry token
-is stored in the repository.
+Not defended:
 
-To report a vulnerability, see [SECURITY.md](../SECURITY.md).
+- **Network exposure**: the default listen address is 127.0.0.1. Binding to another address exposes the server and its control endpoints, which have no authentication.
+- **TLS**: the server speaks plain HTTP only; TLS is out of scope.
+- **Recorded data**: only the listed headers are masked; other headers and bodies (up to 2048 bytes) are stored in memory as sent.
+- **Resource exhaustion from clients**: no rate limit or connection limit is applied to incoming requests beyond the body size cap.
+- **Production use**: the server returns fabricated answers and faults by design; it must not be used as a real model endpoint.
